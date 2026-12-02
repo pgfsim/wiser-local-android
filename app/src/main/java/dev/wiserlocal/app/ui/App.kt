@@ -49,6 +49,9 @@ sealed interface Screen {
     data class ScheduleEditor(val id: Int, val heating: Boolean, val title: String, val level: Boolean = false) : Screen
     data object Equipment : Screen
     data class EquipmentItem(val domain: String, val id: Int) : Screen
+    data object EnergyManagement : Screen
+    data object Tariff : Screen
+    data object ElectricityTariff : Screen
 }
 
 class Navigator {
@@ -115,6 +118,9 @@ fun WiserApp(vm: HubViewModel) {
             is Screen.ScheduleEditor -> ScheduleEditorScreen(vm, snackbar, screen)
             Screen.Equipment -> EquipmentScreen(vm, snackbar)
             is Screen.EquipmentItem -> EquipmentItemScreen(vm, snackbar, screen.domain, screen.id)
+            Screen.EnergyManagement -> EnergyManagementScreen(vm, snackbar)
+            Screen.Tariff -> TariffScreen(vm, snackbar)
+            Screen.ElectricityTariff -> ElectricityTariffScreen(vm, snackbar)
         }
 
         dialogs.content?.invoke()

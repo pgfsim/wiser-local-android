@@ -286,6 +286,58 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // Electricity tariff, kept in Wiser's cloud Energy service (not on the hub).
+    private val energy = dev.wiserlocal.app.WiserEnergy(
+        cloudStore.energyBase,
+        accessToken = { cloudAccessToken() },
+        expireToken = { dev.wiserlocal.app.CloudAuth.expire() },
+    )
+    var electricityTariff by mutableStateOf<dev.wiserlocal.app.ElectricityTariff?>(null); private set
+    var tariffBusy by mutableStateOf(false); private set
+    var tariffError by mutableStateOf<String?>(null); private set
+
+    /** Reads the saved tariff from Wiser's cloud. */
+    fun loadTariff() {
+        if (!cloudSignedIn || tariffBusy) return
+        tariffBusy = true
+        tariffError = null
+        cloudIo.execute {
+            val result = runCatching { energy.tariff() }
+            main.post {
+                tariffBusy = false
+                result.fold(
+                    onSuccess = { electricityTariff = it },
+                    onFailure = { tariffFailed(it) },
+                )
+            }
+        }
+    }
+
+    /** Saves [t] to Wiser's cloud, then calls [onSaved]. */
+    fun saveTariff(t: dev.wiserlocal.app.ElectricityTariff, onSaved: () -> Unit) {
+        if (!cloudSignedIn || tariffBusy) return
+        tariffBusy = true
+        tariffError = null
+        cloudIo.execute {
+            val result = runCatching { energy.saveTariff(t) }
+            main.post {
+                tariffBusy = false
+                result.fold(
+                    onSuccess = { electricityTariff = t; message = "Tariff saved"; onSaved() },
+                    onFailure = { tariffFailed(it) },
+                )
+            }
+        }
+    }
+
+    private fun tariffFailed(e: Throwable) {
+        if (e is CloudAuthException) {
+            forgetSession()
+            cloudError = "Your Wiser sign-in has expired. Please sign in again."
+        }
+        tariffError = e.message ?: e.javaClass.simpleName
+    }
+
     /** Loads the Insights landing page figures (savings, activity, 30 days of heating). */
     fun loadOverview() {
         if (!cloudSignedIn) return

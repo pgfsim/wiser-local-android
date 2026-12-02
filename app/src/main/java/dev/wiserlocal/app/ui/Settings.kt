@@ -83,6 +83,11 @@ fun SettingsScreen(vm: HubViewModel, snackbar: SnackbarHostState) {
                 }
                 RowDivider()
                 InfoRow("Smart modes", "Eco and comfort", showChevron = true) { nav.push(Screen.SmartModes) }
+                // As in the official app, offered once a device measures energy (a smart plug, say).
+                if (hasEnergyMonitoring(vm.state)) {
+                    RowDivider()
+                    InfoRow("Energy management", "Your electricity tariff", showChevron = true) { nav.push(Screen.EnergyManagement) }
+                }
                 RowDivider()
                 InfoRow("System settings", "Hub firmware, network, boiler, valve protection, clock", showChevron = true) {
                     nav.push(Screen.SystemSettings)
