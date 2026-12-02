@@ -5,6 +5,10 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.ZoneId
 
 /**
  * Wiser's cloud Energy service, where the official app keeps the electricity tariff
@@ -31,6 +35,57 @@ class WiserEnergy(
 
     fun saveTariff(tariff: ElectricityTariff) {
         request("POST", "/tariff", tariff.json.toString())
+    }
+
+    /**
+     * Energy used per device over [range], from the period starting at [date]: hours of a day,
+     * days of a month, months of a year, or every year. GET /historic/loads/{range}/{yyyy-MM-dd}.
+     */
+    fun loadHistory(range: EnergyRange, date: LocalDate): LoadHistory {
+        val start = range.periodStart(date)?.toString() ?: ""
+        val o = json(request("GET", "/historic/loads/${range.path}/$start", null))
+        fun loads(key: String) = o.optJSONArray(key).objects().map {
+            EnergyLoad(it.optString("type"), it.optString("deviceUuid").ifEmpty { null }, it.optString("deviceName").ifEmpty { it.optString("type") })
+        }
+        fun periods(key: String) = o.optJSONArray(key).objects().mapNotNull { p ->
+            val time = parseTime(p.optString("periodStart")) ?: return@mapNotNull null
+            val kwh = p.optJSONArray("loadsKwh").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.optDouble(it, 0.0).orZero() } }
+            LoadPeriod(time, kwh, p.optNullDouble("totalConsumptionKwh") ?: kwh.sum())
+        }
+        val measured = periods("loadData")
+        val estimated = measured.isEmpty() && o.optJSONArray("estimatedLoadData")?.length() ?: 0 > 0
+        return LoadHistory(
+            range = range,
+            date = date,
+            loads = if (estimated) loads("estimatedLoads") else loads("loads"),
+            periods = (if (estimated) periods("estimatedLoadData") else measured).sortedBy { it.start },
+            totalKwh = o.optNullDouble("totalConsumptionKwh"),
+            estimated = estimated,
+        )
+    }
+
+    /** What is drawing power now, and today's use so far. GET /live; the official app polls it every few seconds. */
+    fun live(): LiveEnergy {
+        val o = json(request("GET", "/live", null))
+        return LiveEnergy(
+            totalKw = o.optNullDouble("totalKw"),
+            gridKw = o.optNullDouble("gridKw"),
+            todayKwh = o.optNullDouble("totalConsumptionKwh"),
+            loads = o.optJSONArray("loads").objects().map {
+                LiveLoad(it.optString("type"), it.optString("deviceName").ifEmpty { it.optString("type") }, it.optDouble("loadKw", 0.0).orZero())
+            },
+            hourly = o.optJSONArray("hourlyConsumption").objects().mapNotNull { h ->
+                val time = parseTime(h.optString("periodStart")) ?: return@mapNotNull null
+                time to listOfNotNull(h.optNullDouble("gridKwh"), h.optNullDouble("solarKwh"), h.optNullDouble("batteryKwh")).sum()
+            }.sortedBy { it.first },
+        )
+    }
+
+    /** Parses a reply, with keys made camelCase whichever way the server cased them. */
+    private fun json(text: String): JSONObject {
+        val raw = runCatching { JSONObject(text) }.getOrNull() ?: throw IOException("Wiser's cloud sent energy data it couldn't read")
+        val o = WiserHub.camelKeys(raw) as JSONObject
+        return o.optJSONObject("resultItem") ?: o
     }
 
     private fun request(method: String, path: String, body: String?): String {
@@ -64,8 +119,78 @@ class WiserEnergy(
 
     companion object {
         const val DEFAULT_BASE = "https://se-api.wiserhome.com/app/energy/v1.0"
+
+        /** Times come as UTC ("…Z" or with an offset) or plain; shown in the phone's time zone. */
+        fun parseTime(text: String): LocalDateTime? = when {
+            text.isEmpty() -> null
+            else -> runCatching { OffsetDateTime.parse(text).atZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime() }
+                .recoverCatching { LocalDateTime.parse(text) }
+                .recoverCatching { LocalDate.parse(text.take(10)).atStartOfDay() }
+                .getOrNull()
+        }
+
+        private fun JSONArray?.objects(): List<JSONObject> =
+            if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+
+        private fun JSONObject.optNullDouble(key: String): Double? =
+            if (isNull(key)) null else optDouble(key).takeUnless { it.isNaN() }
+
+        private fun Double.orZero() = if (isNaN()) 0.0 else this
     }
 }
+
+/** History views as the official app names them: Hours (a day), Days (a month), Months (a year), Years (all time). */
+enum class EnergyRange(val path: String, val label: String) {
+    DAY("day", "Hours"), MONTH("month", "Days"), YEAR("year", "Months"), ALL("alltime", "Years");
+
+    /** The first day of the period containing [date]; null for all time. */
+    fun periodStart(date: LocalDate): LocalDate? = when (this) {
+        DAY -> date
+        MONTH -> date.withDayOfMonth(1)
+        YEAR -> date.withDayOfYear(1)
+        ALL -> null
+    }
+
+    /** The same kind of period, [steps] before or after. */
+    fun step(date: LocalDate, steps: Long): LocalDate = when (this) {
+        DAY -> date.plusDays(steps)
+        MONTH -> date.withDayOfMonth(1).plusMonths(steps)
+        YEAR -> date.withDayOfYear(1).plusYears(steps)
+        ALL -> date
+    }
+}
+
+/** A device or group that energy is counted for, e.g. a smart plug. */
+data class EnergyLoad(val type: String, val uuid: String?, val name: String)
+
+/** One bar of history: when it starts and the kWh for each load, in the same order as [LoadHistory.loads]. */
+data class LoadPeriod(val start: LocalDateTime, val kwh: List<Double>, val total: Double)
+
+data class LoadHistory(
+    val range: EnergyRange,
+    val date: LocalDate,
+    val loads: List<EnergyLoad>,
+    val periods: List<LoadPeriod>,
+    val totalKwh: Double?,
+    /** True when only Wiser's estimates are available, not measurements. */
+    val estimated: Boolean,
+) {
+    val total: Double get() = totalKwh ?: periods.sumOf { it.total }
+
+    /** Each load's kWh over the whole period. */
+    fun loadTotals(): List<Double> = loads.indices.map { i -> periods.sumOf { it.kwh.getOrElse(i) { 0.0 } } }
+}
+
+data class LiveLoad(val type: String, val name: String, val kw: Double)
+
+data class LiveEnergy(
+    val totalKw: Double?,
+    val gridKw: Double?,
+    val todayKwh: Double?,
+    val loads: List<LiveLoad>,
+    /** Today's use per hour, kWh. */
+    val hourly: List<Pair<LocalDateTime, Double>>,
+)
 
 /** One price in a tariff: [type] is "Peak", "OffPeak", "Flat" and so on; [rate] is per kWh. */
 data class TariffRate(val id: Int, val name: String, val type: String, val rate: Double)

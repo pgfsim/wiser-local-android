@@ -68,8 +68,16 @@ fun InsightsTab(vm: HubViewModel, modifier: Modifier) {
             if (vm.report == null) vm.showReport()
         }
     }
-    TabScaffold("Insights", vm, modifier) {
-        if (vm.cloudSignedIn) {
+    // History and Live, as in the official app's Energy tab, once a device measures energy.
+    val energy = vm.cloudSignedIn && hasEnergyMonitoring(vm.state)
+    val view = if (energy) vm.energyView else 0
+    TabScaffold(if (energy) "Energy" else "Insights", vm, modifier) {
+        if (energy) item { EnergyViewSwitch(view) { vm.changeEnergyView(it) } }
+        if (view == 1) {
+            historyItems(vm)
+        } else if (view == 2) {
+            liveItems(vm)
+        } else if (vm.cloudSignedIn) {
             vm.overview?.let { o ->
                 if (o.savedPercent != null || o.savings.isNotEmpty()) item { SavingsCard(o, vm) }
                 if (o.heatingHours.isNotEmpty()) item { HeatingWeatherCard(o) }

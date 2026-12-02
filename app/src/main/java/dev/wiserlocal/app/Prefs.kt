@@ -29,6 +29,11 @@ class Prefs(context: Context) {
         get() = sp.getString("theme", "system") ?: "system"
         set(v) = sp.edit().putString("theme", v).apply()
 
+    /** The Insights tab's last view: 0 Insights, 1 History, 2 Live. */
+    var energyView: Int
+        get() = sp.getInt("energyView", 0)
+        set(v) = sp.edit().putInt("energyView", v).apply()
+
     /**
      * Cards on the home screen, in order: "room:<id>" or "hotwater".
      * Null until the user picks, meaning every room then hot water.

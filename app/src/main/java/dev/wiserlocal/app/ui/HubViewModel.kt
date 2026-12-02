@@ -330,6 +330,65 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Which part of the Insights tab shows: 0 Insights, 1 History, 2 Live; kept between launches, as the official app does. */
+    var energyView by mutableStateOf(prefs.energyView); private set
+    fun changeEnergyView(view: Int) { energyView = view; prefs.energyView = view }
+
+    var energyHistory by mutableStateOf<dev.wiserlocal.app.LoadHistory?>(null); private set
+    var historyRange by mutableStateOf(dev.wiserlocal.app.EnergyRange.DAY); private set
+    var historyDate by mutableStateOf(java.time.LocalDate.now()); private set
+    var historyBusy by mutableStateOf(false); private set
+    var historyError by mutableStateOf<String?>(null); private set
+    private var historyRequest = 0
+
+    /** Reads energy history for [range] around [date]; a newer request wins over an older one still on its way. */
+    fun showHistory(range: dev.wiserlocal.app.EnergyRange = historyRange, date: java.time.LocalDate = historyDate) {
+        if (!cloudSignedIn) return
+        historyRange = range
+        historyDate = date
+        historyBusy = true
+        historyError = null
+        val request = ++historyRequest
+        cloudIo.execute {
+            val result = runCatching { energy.loadHistory(range, date) }
+            main.post {
+                if (request != historyRequest) return@post
+                historyBusy = false
+                result.fold(
+                    onSuccess = { energyHistory = it },
+                    onFailure = { e -> energyFailed(e); historyError = e.message ?: e.javaClass.simpleName },
+                )
+            }
+        }
+    }
+
+    var liveEnergy by mutableStateOf<dev.wiserlocal.app.LiveEnergy?>(null); private set
+    var liveError by mutableStateOf<String?>(null); private set
+    private var liveInFlight = false
+
+    /** One read of live energy; the Live view calls this every 5 seconds while it is on screen. */
+    fun loadLive() {
+        if (!cloudSignedIn || liveInFlight) return
+        liveInFlight = true
+        cloudIo.execute {
+            val result = runCatching { energy.live() }
+            main.post {
+                liveInFlight = false
+                result.fold(
+                    onSuccess = { liveEnergy = it; liveError = null },
+                    onFailure = { e -> energyFailed(e); liveError = e.message ?: e.javaClass.simpleName },
+                )
+            }
+        }
+    }
+
+    private fun energyFailed(e: Throwable) {
+        if (e is CloudAuthException) {
+            forgetSession()
+            cloudError = "Your Wiser sign-in has expired. Please sign in again."
+        }
+    }
+
     private fun tariffFailed(e: Throwable) {
         if (e is CloudAuthException) {
             forgetSession()
