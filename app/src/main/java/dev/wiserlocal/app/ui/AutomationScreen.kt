@@ -272,15 +272,85 @@ private fun AddButton(label: String, enabled: Boolean, onClick: () -> Unit) {
 
 private fun pickTrigger(dialogs: DialogHost, state: HubState, onPicked: (AutomationTrigger) -> Unit) {
     val water = state.hotWater
-    val options = listOf("Away mode turns on") + if (water != null) listOf("Hot water turns on", "Hot water turns off") else emptyList()
-    dialogs.choice("Add condition", options) { index ->
-        when (index) {
-            0 -> onPicked(AutomationTrigger.awayModeOn())
-            1 -> water?.let { onPicked(AutomationTrigger.hotWater(it.id, on = true)) }
-            2 -> water?.let { onPicked(AutomationTrigger.hotWater(it.id, on = false)) }
+    val fixed = listOf("Away mode turns on") + if (water != null) listOf("Hot water turns on", "Hot water turns off") else emptyList()
+    val plugs = state.plugs
+    dialogs.choice("Add condition", fixed + plugs.map { it.name }) { index ->
+        when {
+            index == 0 -> onPicked(AutomationTrigger.awayModeOn())
+            index == 1 && water != null -> onPicked(AutomationTrigger.hotWater(water.id, on = true))
+            index == 2 && water != null -> onPicked(AutomationTrigger.hotWater(water.id, on = false))
+            index - fixed.size in plugs.indices -> {
+                val plug = plugs[index - fixed.size]
+                // As in the official app: a smart plug can be watched for On/Off or for its instant power.
+                dialogs.choice(plug.name, listOf("On/Off", "Instant power")) { kind ->
+                    if (kind == 0) dialogs.choice(plug.name, listOf("Turns on", "Turns off")) { onPicked(AutomationTrigger.plug(plug.id, on = it == 0)) }
+                    else dialogs.instantPower(plug.name) { lessThan, watts -> onPicked(AutomationTrigger.power(plug.powerId, lessThan, watts)) }
+                }
+            }
         }
     }
 }
+
+/**
+ * "Less than" / "More than" and a kW value, as in the official app: 0 to 2000 kW, three
+ * decimals at most, and "less than" needs more than zero. Gives watts.
+ */
+private fun DialogHost.instantPower(title: String, onOk: (lessThan: Boolean, watts: Int) -> Unit) = show {
+    var lessThan by remember { mutableStateOf(false) }
+    var text by remember { mutableStateOf("") }
+    // Either decimal mark, as people type it.
+    val kw = text.trim().replace(',', '.').toBigDecimalOrNull()?.setScale(3, java.math.RoundingMode.HALF_UP)
+    val error = when {
+        text.isBlank() -> null
+        kw == null -> "Enter a number, like 1.5"
+        kw > java.math.BigDecimal(2000) || kw.signum() < 0 -> "Enter between 0 and 2000 kW"
+        lessThan && kw.signum() == 0 -> "Less than needs a value above 0"
+        else -> null
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = ::close,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Instant power", style = MaterialTheme.typography.bodyMedium)
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    listOf(true to "Less than", false to "More than").forEachIndexed { i, (value, label) ->
+                        SegmentedButton(
+                            selected = lessThan == value,
+                            onClick = { lessThan = value },
+                            shape = SegmentedButtonDefaults.itemShape(i, 2),
+                        ) { Text(label) }
+                    }
+                }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    singleLine = true,
+                    label = { Text("Power") },
+                    placeholder = { Text("x.x") },
+                    suffix = { Text("kW") },
+                    isError = error != null,
+                    supportingText = error?.let { { Text(it) } },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { close(); onOk(lessThan, kw!!.movePointRight(3).toInt()) },
+                enabled = kw != null && error == null,
+            ) { Text("OK") }
+        },
+        dismissButton = { TextButton(onClick = ::close) { Text("Cancel") } },
+    )
+}
+
+/** Watts as kW the way the official app shows them: "1.5 kW", "0.025 kW". */
+private fun kwText(watts: Int): String =
+    java.math.BigDecimal(watts).movePointLeft(3).stripTrailingZeros().toPlainString() + " kW"
 
 private fun hhmm(minutes: Int) = minutes / 60 * 100 + minutes % 60
 
@@ -376,6 +446,19 @@ fun describeTrigger(t: AutomationTrigger, state: HubState): Pair<String, String>
         when (t.comparator) {
             "Equals" -> return "Away mode" to "Is on"
             "NotEquals" -> return "Away mode" to "Is off"
+        }
+    }
+    if (t.domain == "SmartPlug" && t.property == "TargetState" && t.comparator == "Equals") {
+        val name = state.plugs.firstOrNull { it.id == t.id }?.name ?: "Smart plug ${t.id}"
+        return name to if (t.compareTo.equals("On", true)) "Turns on" else "Turns off"
+    }
+    if (t.domain == "Equipment" && t.property == "TotalActivePower") {
+        val name = state.plugs.firstOrNull { it.powerId == t.id }?.name ?: "Equipment ${t.id}"
+        // Producers (solar) store negative values; show the size either way.
+        val watts = t.compareTo.toIntOrNull()?.let { kotlin.math.abs(it) }
+        when (t.comparator) {
+            "LessThan" -> if (watts != null) return name to "Power less than ${kwText(watts)}"
+            "GreaterThan" -> if (watts != null) return name to "Power more than ${kwText(watts)}"
         }
     }
     val property = when (t.property) {

@@ -245,7 +245,8 @@ data class TariffSlot(val from: String, val to: String, val price: Double)
 /**
  * A light, smart plug or shutter: [extra] is "dims" for a dimmable light, "tilts" for a tilting shutter.
  * For smart plugs, [on] is whether it is switched on now, [scheduleId] the on/off schedule it follows
- * (0 for none) and [auto] whether it is following that schedule.
+ * (0 for none), [auto] whether it is following that schedule, [watts] its power use and [equipmentId] the hub's
+ * Equipment entry that measures its power (0 if it has none).
  */
 data class SimpleDevice(
     val id: Int,
@@ -254,7 +255,13 @@ data class SimpleDevice(
     val on: Boolean = false,
     val scheduleId: Int = 0,
     val auto: Boolean = false,
-)
+    val equipmentId: Int = 0,
+    /** Power in use now, in watts, for a plug that reports it (InstantaneousDemand). */
+    val watts: Int? = null,
+) {
+    /** The id the official app puts in an Equipment power condition: the equipment's, else the plug's own. */
+    val powerId get() = if (equipmentId > 0) equipmentId else id
+}
 
 /** One heating channel (relay) and the rooms it heats. */
 data class HeatingChannel(val id: Int, val name: String, val roomIds: List<Int>)
@@ -486,6 +493,8 @@ class WiserHub(
                     on = o.optString("OutputState").equals("On", true),
                     scheduleId = o.optInt("ScheduleId", 0),
                     auto = o.optString("Mode").equals("Auto", true),
+                    equipmentId = o.optInt("EquipmentId", 0),
+                    watts = if (o.has("InstantaneousDemand")) o.optInt("InstantaneousDemand") else null,
                 )
             }
             return out

@@ -71,6 +71,22 @@ data class AutomationTrigger(
             JSONObject().put("domain", "HotWater").put("id", id).put("get", "WaterHeatingState").put("comparator", "Equals")
                 .put("compareTo", JSONObject().put("stringValue", if (on) "On" else "Off")),
         )
+
+        /** A smart plug turning on or off (the official app checks its TargetState). */
+        fun plug(plugId: Int, on: Boolean) = parse(
+            JSONObject().put("domain", "SmartPlug").put("id", plugId).put("get", "TargetState").put("comparator", "Equals")
+                .put("compareTo", JSONObject().put("stringValue", if (on) "On" else "Off")),
+        )
+
+        /**
+         * A plug's power use going below or above [watts]. The official app sends kW × 1000
+         * as an int, against the plug's Equipment entry.
+         */
+        fun power(equipmentId: Int, lessThan: Boolean, watts: Int) = parse(
+            JSONObject().put("domain", "Equipment").put("id", equipmentId).put("get", "TotalActivePower")
+                .put("comparator", if (lessThan) "LessThan" else "GreaterThan")
+                .put("compareTo", JSONObject().put("intValue", watts)),
+        )
     }
 }
 

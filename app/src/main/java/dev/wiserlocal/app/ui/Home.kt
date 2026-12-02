@@ -288,7 +288,8 @@ private fun StatusCard(state: HubState, vm: HubViewModel) {
 private fun PlugCard(plug: SimpleDevice, vm: HubViewModel) {
     val schedule = vm.schedules.firstOrNull { it.id == plug.scheduleId && !it.heating }
     val detail = buildList {
-        add(if (plug.on) "On" else "Off")
+        // Like the official app, the power in use only while the plug is on.
+        add(if (plug.on) listOfNotNull("On", plug.watts?.let { "$it W" }).joinToString(" · ") else "Off")
         if (schedule != null) add(if (plug.auto) "Following “${schedule.name.ifEmpty { "Schedule" }}”" else "Schedule paused")
     }.joinToString(" · ")
     fun toggle(on: Boolean) = vm.run(if (on) "${plug.name} on" else "${plug.name} off") { it.setPlug(plug.id, on) }
