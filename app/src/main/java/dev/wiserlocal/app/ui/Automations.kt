@@ -1,13 +1,22 @@
 package dev.wiserlocal.app.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
@@ -69,9 +78,7 @@ fun AutomationsTab(vm: HubViewModel, modifier: Modifier) {
                     Icon(Icons.Default.Add, contentDescription = "Add an automation")
                 }
                 2 -> IconButton(onClick = {
-                    dialogs.prompt("New heating schedule", "") { name ->
-                        vm.run("Schedule “$name” added") { it.createHeatingSchedule(name) }
-                    }
+                    vm.state?.let { state -> dialogs.newSchedule(state, vm) }
                 }) { Icon(Icons.Default.Add, contentDescription = "Add a schedule") }
             }
         },
@@ -142,37 +149,63 @@ fun AutomationsTab(vm: HubViewModel, modifier: Modifier) {
                 }
             }
             else -> {
+                // Grouped as the official app does: Climate, Hot water, Appliances, then the rest.
                 val heating = vm.schedules.filter { it.heating }
+                val onOff = vm.schedules.filter { !it.heating && !it.level }
+                val water = onOff.filter { isWaterSchedule(it, state) }
+                val ev = onOff.filter { it !in water && it.appType == "EVSE" }
+                val appliances = onOff.filter { it !in water && it !in ev }
+                val levels = vm.schedules.filter { it.level }
+
+                if (heating.isNotEmpty()) item(key = "h-climate") { SectionTitle("Climate") }
                 heating.forEach { schedule ->
                     item(key = "s${schedule.id}") { HeatingScheduleCard(schedule, heating, state, vm) }
                 }
-                vm.schedules.filter { !it.heating }.forEach { schedule ->
-                    // On/off schedules are hot water unless a plug or other device uses them; level
-                    // schedules belong to lights, shutters or fans.
-                    val water = !schedule.level && (state?.hotWater?.scheduleId == schedule.id || schedule.name.equals("Hot Water", true))
-                    val title = when {
-                        water -> "Hot water"
-                        schedule.level -> schedule.name.ifEmpty { "${schedule.levelType ?: "Level"} schedule" }
-                        else -> schedule.name.ifEmpty { "On/off schedule" }
-                    }
+                if (water.isNotEmpty()) item(key = "h-water") { SectionTitle("Hot water") }
+                water.forEach { schedule ->
                     item(key = "w${schedule.id}") {
                         ListCard(
-                            icon = if (water) waterIcon() else painterResource(R.drawable.ic_automation),
-                            title = title,
-                            detail = when {
-                                water -> schedule.name.takeIf { it.isNotEmpty() && it != "Hot Water" }
-                                schedule.level -> when (schedule.levelType) {
-                                    "Lighting" -> "Lights"
-                                    "Shutters" -> "Shutters"
-                                    "Fan3Speed" -> "Fans"
-                                    else -> "Levels"
-                                }
-                                else -> "On/off"
-                            },
-                            onClick = {
-                                nav.push(Screen.ScheduleEditor(schedule.id, heating = false, title = if (water) "Hot water schedule" else title, level = schedule.level))
-                            },
+                            icon = waterIcon(),
+                            title = "Hot water",
+                            detail = schedule.name.takeIf { it.isNotEmpty() && !it.equals("Hot Water", true) },
+                            onClick = { nav.push(Screen.ScheduleEditor(schedule.id, heating = false, title = "Hot water schedule")) },
                         )
+                    }
+                }
+                if (appliances.isNotEmpty()) item(key = "h-appliances") { SectionTitle("Appliances") }
+                appliances.forEach { schedule ->
+                    item(key = "p${schedule.id}") { ApplianceScheduleCard(schedule, state, vm) }
+                }
+                if (ev.isNotEmpty()) item(key = "h-ev") { SectionTitle("EV charging") }
+                ev.forEach { schedule ->
+                    val title = schedule.name.ifEmpty { "EV schedule" }
+                    item(key = "e${schedule.id}") {
+                        ListCard(
+                            icon = painterResource(R.drawable.ic_plug),
+                            title = title,
+                            detail = "On/off",
+                            onClick = { nav.push(Screen.ScheduleEditor(schedule.id, heating = false, title = title)) },
+                        )
+                    }
+                }
+                levels.groupBy { it.levelType }.forEach { (type, list) ->
+                    val group = when (type) {
+                        "Lighting" -> "Lights"
+                        "Shutters" -> "Shutters"
+                        "Fan3Speed" -> "Fans"
+                        else -> "Levels"
+                    }
+                    item(key = "h-level-$type") { SectionTitle(group) }
+                    list.forEach { schedule ->
+                        val title = schedule.name.ifEmpty { "$group schedule" }
+                        item(key = "l${schedule.id}") {
+                            ListCard(
+                                icon = painterResource(R.drawable.ic_automation),
+                                title = title,
+                                detail = null,
+                                onClick = { nav.push(Screen.ScheduleEditor(schedule.id, heating = false, title = title, level = true)) },
+                            )
+                        }
                     }
                 }
                 if (vm.schedules.isEmpty()) item { EmptyNote("No schedules found on the hub.") }
@@ -222,6 +255,162 @@ private fun HeatingScheduleCard(schedule: Schedule, all: List<Schedule>, state: 
             }
         }
     }
+}
+
+/** The hub's hot water schedule: id 1000 on current firmware, or the one hot water says it follows. */
+private fun isWaterSchedule(schedule: Schedule, state: HubState) =
+    schedule.isHotWater || state.hotWater?.scheduleId == schedule.id ||
+        (schedule.appType == null && schedule.name.equals("Hot Water", true))
+
+/** An appliance (on/off) schedule and the smart plugs that follow it. */
+@Composable
+private fun ApplianceScheduleCard(schedule: Schedule, state: HubState, vm: HubViewModel) {
+    val nav = LocalNav.current
+    val dialogs = LocalDialogs.current
+    val name = schedule.name.ifEmpty { "Schedule" }
+    val users = state.plugs.filter { it.scheduleId == schedule.id }
+    var menu by remember { mutableStateOf(false) }
+    ListCard(
+        icon = painterResource(R.drawable.ic_plug),
+        title = name,
+        detail = if (users.isEmpty()) "Not used by any plug" else "Used by ${users.joinToString(", ") { it.name }}",
+        onClick = { nav.push(Screen.ScheduleEditor(schedule.id, heating = false, title = name)) },
+    ) {
+        Column {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More") }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                if (state.plugs.isNotEmpty() && state.features.assignableSchedules) {
+                    DropdownMenuItem(text = { Text("Choose plugs…") }, onClick = {
+                        menu = false
+                        dialogs.pickMany(
+                            "Plugs that follow $name",
+                            state.plugs.map { it.name },
+                            state.plugs.indices.filter { state.plugs[it].scheduleId == schedule.id }.toSet(),
+                        ) { picked ->
+                            vm.run("Plugs updated") { hub -> hub.assignSchedule(schedule, picked.map { state.plugs[it].id }) }
+                        }
+                    })
+                }
+                DropdownMenuItem(text = { Text("Rename") }, onClick = {
+                    menu = false
+                    dialogs.prompt("Rename $name", schedule.name) { newName -> vm.run { it.renameSchedule(schedule, newName) } }
+                })
+                DropdownMenuItem(text = { Text("Delete") }, onClick = {
+                    menu = false
+                    val message = if (users.isEmpty()) "Delete the schedule “$name”? This cannot be undone."
+                    else "“$name” is used by ${users.joinToString(", ") { it.name }}. Delete it anyway? This cannot be undone."
+                    dialogs.confirm(message, "Delete") { vm.run { it.deleteSchedule(schedule) } }
+                })
+            }
+        }
+    }
+}
+
+/** Ticks any number of [options]; [onOk] gets the ticked indexes. */
+private fun DialogHost.pickMany(title: String, options: List<String>, initial: Set<Int>, onOk: (List<Int>) -> Unit) = show {
+    var chosen by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = ::close,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                options.forEachIndexed { index, label -> CheckRow(label, index in chosen) { chosen = if (index in chosen) chosen - index else chosen + index } }
+            }
+        },
+        confirmButton = { TextButton(onClick = { close(); onOk(chosen.sorted()) }) { Text("OK") } },
+        dismissButton = { TextButton(onClick = ::close) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun CheckRow(label: String, checked: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = checked, onCheckedChange = { onToggle() })
+        Spacer(Modifier.width(8.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/**
+ * New schedule, as in the official app: a name, a type (Climate for rooms, Appliances for smart
+ * plugs, offered only when the hub has some) and, optionally, what should follow it.
+ */
+private fun DialogHost.newSchedule(state: HubState, vm: HubViewModel) = show {
+    val types = buildList {
+        if (state.rooms.isNotEmpty() || state.plugs.isEmpty()) add(false)
+        if (state.plugs.isNotEmpty()) add(true)
+    }
+    var appliance by remember { mutableStateOf(types.first()) }
+    var name by remember { mutableStateOf("") }
+    var chosen by remember { mutableStateOf(emptySet<Int>()) }
+    val taken = vm.schedules.any { it.name.equals(name.trim(), true) }
+    val targets = if (appliance) state.plugs.map { it.id to it.name } else state.rooms.map { it.id to it.name }
+    AlertDialog(
+        onDismissRequest = ::close,
+        title = { Text("New schedule") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Name") },
+                    singleLine = true,
+                    isError = taken,
+                    supportingText = if (taken) ({ Text("A schedule already has this name") }) else null,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (types.size > 1) {
+                    Spacer(Modifier.height(12.dp))
+                    Text("Type", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        types.forEach { type ->
+                            FilterChip(
+                                selected = appliance == type,
+                                onClick = { if (appliance != type) { appliance = type; chosen = emptySet() } },
+                                label = { Text(if (type) "Appliances" else "Climate") },
+                            )
+                        }
+                    }
+                }
+                Text(
+                    if (appliance) "Switches plugs on and off at set times." else "Sets room temperatures through the day.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (targets.isNotEmpty() && state.features.assignableSchedules) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(if (appliance) "Use for these plugs" else "Use for these rooms", style = MaterialTheme.typography.labelLarge)
+                    targets.forEach { (id, label) ->
+                        CheckRow(label, id in chosen) { chosen = if (id in chosen) chosen - id else chosen + id }
+                    }
+                    if (!appliance && chosen.isNotEmpty()) {
+                        Text(
+                            "Ticked rooms stop following their current schedule.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    close()
+                    val trimmed = name.trim()
+                    // Firmware that knows PowerTag C tags appliance schedules, as the official app does.
+                    val tag = state.features.deviceTypes?.get("PowerTagC") == true
+                    val ids = targets.map { it.first }.filter { it in chosen }
+                    vm.run("Schedule “$trimmed” added") { it.createSchedule(trimmed, appliance, ids, tag) }
+                },
+                enabled = name.isNotBlank() && !taken,
+            ) { Text("Create") }
+        },
+        dismissButton = { TextButton(onClick = ::close) { Text("Cancel") } },
+    )
 }
 
 /** A tappable card with an icon, a title and a detail line. */

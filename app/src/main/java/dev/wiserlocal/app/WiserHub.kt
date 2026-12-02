@@ -242,8 +242,19 @@ data class Tariff(val now: Double?, val average: Double?, val day: List<TariffSl
 
 data class TariffSlot(val from: String, val to: String, val price: Double)
 
-/** A light, smart plug or shutter: [extra] is "dims" for a dimmable light, "tilts" for a tilting shutter. */
-data class SimpleDevice(val id: Int, val name: String, val extra: Boolean = false)
+/**
+ * A light, smart plug or shutter: [extra] is "dims" for a dimmable light, "tilts" for a tilting shutter.
+ * For smart plugs, [on] is whether it is switched on now, [scheduleId] the on/off schedule it follows
+ * (0 for none) and [auto] whether it is following that schedule.
+ */
+data class SimpleDevice(
+    val id: Int,
+    val name: String,
+    val extra: Boolean = false,
+    val on: Boolean = false,
+    val scheduleId: Int = 0,
+    val auto: Boolean = false,
+)
 
 /** One heating channel (relay) and the rooms it heats. */
 data class HeatingChannel(val id: Int, val name: String, val roomIds: List<Int>)
@@ -274,7 +285,12 @@ data class Schedule(
     /** Day name and minutes past midnight of the next scheduled change, if known. */
     val nextDay: String? = null,
     val nextMinutes: Int? = null,
-)
+    /** For on/off schedules on newer firmware: "Appliances" or "EVSE" (the hub's ApplicationInstanceType). */
+    val appType: String? = null,
+) {
+    /** The hub's built-in hot water schedule always has this id. */
+    val isHotWater get() = !heating && !level && id == WiserHub.HOT_WATER_SCHEDULE_ID
+}
 
 enum class RoomMode { AUTO, MANUAL, OFF }
 
@@ -463,7 +479,14 @@ class WiserHub(
             val out = mutableListOf<SimpleDevice>()
             json.optJSONArray(key).forEachObject { o ->
                 val id = o.optInt("id")
-                out += SimpleDevice(id, o.optStringOrNull("Name") ?: "$label $id", extraKey?.let { o.optBoolean(it, false) } ?: false)
+                out += SimpleDevice(
+                    id,
+                    o.optStringOrNull("Name") ?: "$label $id",
+                    extraKey?.let { o.optBoolean(it, false) } ?: false,
+                    on = o.optString("OutputState").equals("On", true),
+                    scheduleId = o.optInt("ScheduleId", 0),
+                    auto = o.optString("Mode").equals("Auto", true),
+                )
             }
             return out
         }
@@ -1215,6 +1238,7 @@ class WiserHub(
                     currentValue = if (heating && o.has("CurrentSetpoint")) o.optInt("CurrentSetpoint") else null,
                     nextDay = next?.optStringOrNull("Day"),
                     nextMinutes = if (next != null && next.has("Time")) fromHhmm(next.optInt("Time")) else null,
+                    appType = if (heating) null else o.optStringOrNull("ApplicationInstanceType"),
                 )
             }
         }
@@ -1262,14 +1286,27 @@ class WiserHub(
             ?: throw IOException("The hub did not recognise that schedule")
     }
 
-    /** Creates an empty heating schedule that is not yet used by any room. */
-    fun createHeatingSchedule(name: String) {
-        val body = JSONObject()
-            .put("Assignments", JSONArray())
-            .put("Heating", JSONObject().put("Name", name))
+    /**
+     * Creates an empty schedule, as the official app does: a climate (heating) schedule for
+     * [assignments] rooms, or an appliance on/off schedule for [assignments] smart plugs. Either
+     * list may be empty. [tagAppliances] adds ApplicationInstanceType, which firmware that knows
+     * PowerTag C expects on appliance schedules.
+     */
+    fun createSchedule(name: String, appliance: Boolean, assignments: List<Int>, tagAppliances: Boolean) {
+        val body = JSONObject().put("Assignments", JSONArray(assignments.distinct()))
+        if (appliance) {
+            val onOff = JSONObject().put("Name", name)
+            if (tagAppliances) onOff.put("ApplicationInstanceType", "Appliances")
+            body.put("OnOff", onOff)
+        } else {
+            body.put("Heating", JSONObject().put("Name", name))
+        }
         attempt("POST", "${SCHEDULES_PATH}Assign", body.toString())
             ?: throw IOException("This hub's firmware cannot create schedules over the local API")
     }
+
+    /** Switches a smart plug on or off. If it follows a schedule, the schedule takes over again at its next change. */
+    fun setPlug(plugId: Int, on: Boolean) = patch("SmartPlug/$plugId/", JSONObject().put("RequestOutput", if (on) "On" else "Off").toString())
 
     fun deleteSchedule(schedule: Schedule) {
         attempt("DELETE", schedulePath(schedule), null)
@@ -1279,11 +1316,14 @@ class WiserHub(
     /** Overwrites the days of schedule [toId] with those of [from]. */
     fun copySchedule(from: Schedule, toId: Int) = saveSchedule(from.copy(id = toId))
 
-    /** Makes [roomIds] (all of them, not just new ones) follow [schedule]. */
-    fun assignSchedule(schedule: Schedule, roomIds: List<Int>) {
+    /**
+     * Makes [ids] (all of them, not just new ones) follow [schedule]: rooms for a heating
+     * schedule, smart plugs for an on/off one.
+     */
+    fun assignSchedule(schedule: Schedule, ids: List<Int>) {
         val body = JSONObject()
-            .put("Assignments", JSONArray(roomIds.distinct()))
-            .put("Heating", JSONObject().put("id", schedule.id).put("Name", schedule.name))
+            .put("Assignments", JSONArray(ids.distinct()))
+            .put(if (schedule.heating) "Heating" else "OnOff", JSONObject().put("id", schedule.id).put("Name", schedule.name))
         attempt("PATCH", "${SCHEDULES_PATH}Assign", body.toString())
             ?: throw IOException("This hub's firmware cannot assign schedules over the local API")
     }
@@ -1436,6 +1476,9 @@ class WiserHub(
         private const val LOCAL_RETRY_MS = 60_000L
         private const val SECRET_REJECTED = "The hub rejected the secret"
         private const val SCHEDULES_PATH = "/data/v2/schedules/"
+
+        /** The hub's hot water schedule (Settings.HotWaterScheduleId in the official app). */
+        const val HOT_WATER_SCHEDULE_ID = 1000
         private const val CANCEL_OVERRIDE = """{"RequestOverride":{"Type":"None"}}"""
         const val HOT_WATER_ON = 1100
         private const val NO_READING = -32768

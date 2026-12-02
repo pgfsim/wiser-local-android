@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import dev.wiserlocal.app.HubState
 import dev.wiserlocal.app.Moment
 import dev.wiserlocal.app.R
+import dev.wiserlocal.app.SimpleDevice
 import dev.wiserlocal.app.SystemInfo
 
 /** Top-level tab page: a top bar, a loading line and pull to refresh. */
@@ -143,9 +144,12 @@ fun updatedText(context: android.content.Context, vm: HubViewModel): String? =
         }
     }
 
-/** Favourite keys in order, defaulting to every room then hot water. */
-fun favouriteKeys(vm: HubViewModel, state: HubState): List<String> =
-    vm.favourites ?: (state.rooms.map { "room:${it.id}" } + listOfNotNull(state.hotWater?.let { "hotwater" }))
+/** Every key that can be a favourite: rooms, hot water, then smart plugs. */
+fun allFavouriteKeys(state: HubState): List<String> =
+    state.rooms.map { "room:${it.id}" } + listOfNotNull(state.hotWater?.let { "hotwater" }) + state.plugs.map { "plug:${it.id}" }
+
+/** Favourite keys in order, defaulting to everything that can be one. */
+fun favouriteKeys(vm: HubViewModel, state: HubState): List<String> = vm.favourites ?: allFavouriteKeys(state)
 
 @Composable
 fun HomeTab(vm: HubViewModel, modifier: Modifier) {
@@ -167,6 +171,10 @@ fun HomeTab(vm: HubViewModel, modifier: Modifier) {
                 val hw = state.hotWater ?: continue
                 shown++
                 item(key = key) { HotWaterCard(hw, vm) }
+            } else if (key.startsWith("plug:")) {
+                val plug = state.plugs.firstOrNull { "plug:${it.id}" == key } ?: continue
+                shown++
+                item(key = key) { PlugCard(plug, vm) }
             } else {
                 val room = state.rooms.firstOrNull { "room:${it.id}" == key } ?: continue
                 shown++
@@ -272,6 +280,25 @@ private fun StatusCard(state: HubState, vm: HubViewModel) {
                 }
             }
         }
+    }
+}
+
+/** A smart plug with an on/off switch. */
+@Composable
+private fun PlugCard(plug: SimpleDevice, vm: HubViewModel) {
+    val schedule = vm.schedules.firstOrNull { it.id == plug.scheduleId && !it.heating }
+    val detail = buildList {
+        add(if (plug.on) "On" else "Off")
+        if (schedule != null) add(if (plug.auto) "Following “${schedule.name.ifEmpty { "Schedule" }}”" else "Schedule paused")
+    }.joinToString(" · ")
+    fun toggle(on: Boolean) = vm.run(if (on) "${plug.name} on" else "${plug.name} off") { it.setPlug(plug.id, on) }
+    ListCard(
+        icon = painterResource(R.drawable.ic_plug),
+        title = plug.name,
+        detail = detail,
+        onClick = { toggle(!plug.on) },
+    ) {
+        Switch(checked = plug.on, onCheckedChange = { toggle(it) }, modifier = Modifier.padding(start = 8.dp))
     }
 }
 

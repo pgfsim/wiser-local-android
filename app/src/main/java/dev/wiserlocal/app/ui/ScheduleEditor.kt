@@ -205,7 +205,9 @@ fun ScheduleEditorScreen(vm: HubViewModel, snackbar: SnackbarHostState, screen: 
                     slots.isEmpty() -> "No changes on $day. Tap Add change."
                     screen.level -> "Each change sets the level (brightness or position) from that time until the next change."
                     screen.heating -> "Each change sets the target temperature from that time until the next change."
-                    else -> "Each change turns hot water on or off from that time until the next change."
+                    schedule?.isHotWater == true || screen.title.startsWith("Hot water") ->
+                        "Each change turns hot water on or off from that time until the next change."
+                    else -> "Each change switches on or off from that time until the next change."
                 }
                 Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 

@@ -634,7 +634,7 @@ fun DevicesScreen(vm: HubViewModel, snackbar: SnackbarHostState) {
                 }
             }
             Section {
-                InfoRow("Add a device", "Lets a new thermostat or radiator valve join the hub.", showChevron = true) { startPairing() }
+                InfoRow("Add a device", "Lets a new device join the hub, such as a thermostat, radiator valve or smart plug.", showChevron = true) { startPairing() }
                 RowDivider()
                 InfoRow("Add a device with an install code", "Scan the QR code on devices that have one, such as newer radiator valves.", showChevron = true) { addWithInstallCode() }
                 RowDivider()
@@ -1061,10 +1061,14 @@ fun HomeLayoutScreen(vm: HubViewModel, snackbar: SnackbarHostState) {
     DetailScaffold("Home screen", snackbar, onBack = { nav.pop() }, loading = vm.loading) { padding ->
         SettingsColumn(padding) {
             val state = vm.state ?: return@SettingsColumn
-            val all = state.rooms.map { "room:${it.id}" } + listOfNotNull(state.hotWater?.let { "hotwater" })
+            val all = allFavouriteKeys(state)
             val chosen = favouriteKeys(vm, state).filter { it in all }
             val ordered = chosen + all.filter { it !in chosen }
-            fun label(key: String) = if (key == "hotwater") "Hot water" else state.rooms.first { "room:${it.id}" == key }.name
+            fun label(key: String) = when {
+                key == "hotwater" -> "Hot water"
+                key.startsWith("plug:") -> state.plugs.first { "plug:${it.id}" == key }.name
+                else -> state.rooms.first { "room:${it.id}" == key }.name
+            }
 
             Text(
                 "Ticked items show on the Home tab in this order.",
@@ -1085,9 +1089,17 @@ fun HomeLayoutScreen(vm: HubViewModel, snackbar: SnackbarHostState) {
                     ) {
                         Checkbox(checked = on, onCheckedChange = { vm.saveFavourites(if (on) chosen - key else chosen + key) })
                         Icon(
-                            if (key == "hotwater") waterIcon() else flameIcon(),
+                            when {
+                                key == "hotwater" -> waterIcon()
+                                key.startsWith("plug:") -> painterResource(R.drawable.ic_plug)
+                                else -> flameIcon()
+                            },
                             contentDescription = null,
-                            tint = if (key == "hotwater") LocalAccents.current.water else LocalAccents.current.heat,
+                            tint = when {
+                                key == "hotwater" -> LocalAccents.current.water
+                                key.startsWith("plug:") -> MaterialTheme.colorScheme.primary
+                                else -> LocalAccents.current.heat
+                            },
                         )
                         Spacer(Modifier.width(12.dp))
                         Text(label(key), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
