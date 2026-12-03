@@ -52,6 +52,8 @@ sealed interface Screen {
     data object EnergyManagement : Screen
     data object Tariff : Screen
     data object ElectricityTariff : Screen
+    data object AddDevice : Screen
+    data class DeviceSetup(val kindId: String) : Screen
 }
 
 class Navigator {
@@ -121,6 +123,8 @@ fun WiserApp(vm: HubViewModel) {
             Screen.EnergyManagement -> EnergyManagementScreen(vm, snackbar)
             Screen.Tariff -> TariffScreen(vm, snackbar)
             Screen.ElectricityTariff -> ElectricityTariffScreen(vm, snackbar)
+            Screen.AddDevice -> AddDeviceScreen(vm, snackbar)
+            is Screen.DeviceSetup -> DeviceSetupScreen(vm, snackbar, screen.kindId)
         }
 
         dialogs.content?.invoke()
