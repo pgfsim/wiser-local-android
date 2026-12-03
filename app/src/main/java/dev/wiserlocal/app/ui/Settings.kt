@@ -550,6 +550,31 @@ fun deviceName(device: Device, withRoom: Boolean = true): String {
     return if (withRoom && device.roomName != null) "$label · ${device.roomName}" else label
 }
 
+/** An icon for the device's product type (the hub's ProductType). */
+@androidx.annotation.DrawableRes
+fun deviceIcon(type: String): Int {
+    val t = type.lowercase()
+    return when {
+        t == "controller" -> R.drawable.ic_dev_hub
+        t == "roomstat" || t.contains("digistat") -> R.drawable.ic_dev_thermostat
+        t == "itrv" -> R.drawable.ic_dev_valve
+        t.contains("plug") || t.contains("socket") -> R.drawable.ic_plug
+        t.contains("light") || t.contains("dimmer") -> R.drawable.moment_icon_29
+        t.contains("shutter") -> R.drawable.moment_icon_32
+        t.contains("smoke") -> R.drawable.moment_icon_71
+        t.contains("leak") -> R.drawable.moment_icon_75
+        t.contains("windowdoor") -> R.drawable.moment_icon_68
+        t.contains("motion") -> R.drawable.moment_icon_70
+        t.contains("temperature") || t.contains("humidity") -> R.drawable.moment_icon_72
+        t.contains("evse") || t.contains("charger") -> R.drawable.moment_icon_40
+        t.contains("fan") -> R.drawable.moment_icon_53
+        t.contains("underfloor") || t.contains("heatpump") -> R.drawable.moment_icon_24
+        t.contains("heatingactuator") || t.contains("boiler") -> R.drawable.ic_flame
+        t.contains("powertag") || t == "pte" || t == "ptc" || t.contains("cfmt") -> R.drawable.moment_icon_52
+        else -> R.drawable.ic_tune
+    }
+}
+
 /** Battery, signal, readings and firmware, one line each. */
 fun deviceDetails(device: Device): List<String> = listOfNotNull(
     device.battery?.let {
@@ -634,6 +659,7 @@ fun DevicesScreen(vm: HubViewModel, snackbar: SnackbarHostState) {
                     InfoRow(
                         deviceName(device),
                         deviceDetails(device).filterNot { it.startsWith("Firmware") }.take(2).joinToString("\n"),
+                        icon = painterResource(deviceIcon(device.type)),
                         showChevron = true,
                     ) { nav.push(Screen.DeviceDetails(device.id)) }
                 }
@@ -667,7 +693,11 @@ fun DeviceDetailsScreen(vm: HubViewModel, snackbar: SnackbarHostState, deviceId:
             val isHub = device.type == "Controller"
 
             Section {
-                InfoRow(name, deviceDetails(device).filterNot { it.startsWith("Firmware") }.joinToString("\n").ifEmpty { null })
+                InfoRow(
+                    name,
+                    deviceDetails(device).filterNot { it.startsWith("Firmware") }.joinToString("\n").ifEmpty { null },
+                    icon = painterResource(deviceIcon(device.type)),
+                )
             }
 
             val lock = device.locked?.takeIf { state.features.deviceLock }

@@ -94,7 +94,11 @@ fun ControlTab(vm: HubViewModel, modifier: Modifier) {
                     Section("Devices in ${room.name}") {
                         heatingDevices.forEachIndexed { index, device ->
                             if (index > 0) RowDivider()
-                            InfoRow(deviceName(device, withRoom = false), deviceDetails(device).joinToString("\n"))
+                            InfoRow(
+                                deviceName(device, withRoom = false),
+                                deviceDetails(device).joinToString("\n"),
+                                icon = painterResource(deviceIcon(device.type)),
+                            )
                         }
                     }
                 }
