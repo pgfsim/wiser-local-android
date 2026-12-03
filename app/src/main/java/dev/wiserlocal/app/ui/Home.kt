@@ -285,7 +285,7 @@ private fun StatusCard(state: HubState, vm: HubViewModel) {
 
 /** A smart plug with an on/off switch. */
 @Composable
-private fun PlugCard(plug: SimpleDevice, vm: HubViewModel) {
+fun PlugCard(plug: SimpleDevice, vm: HubViewModel) {
     val schedule = vm.schedules.firstOrNull { it.id == plug.scheduleId && !it.heating }
     val detail = buildList {
         // Like the official app, the power in use only while the plug is on.

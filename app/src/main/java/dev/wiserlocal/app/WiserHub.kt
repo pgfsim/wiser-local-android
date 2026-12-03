@@ -258,6 +258,8 @@ data class SimpleDevice(
     val equipmentId: Int = 0,
     /** Power in use now, in watts, for a plug that reports it (InstantaneousDemand). */
     val watts: Int? = null,
+    /** The room it is in, if any. */
+    val roomId: Int? = null,
 ) {
     /** The id the official app puts in an Equipment power condition: the equipment's, else the plug's own. */
     val powerId get() = if (equipmentId > 0) equipmentId else id
@@ -495,6 +497,8 @@ class WiserHub(
                     auto = o.optString("Mode").equals("Auto", true),
                     equipmentId = o.optInt("EquipmentId", 0),
                     watts = if (o.has("InstantaneousDemand")) o.optInt("InstantaneousDemand") else null,
+                    // Its own RoomId, else the one on its Device entry (same id).
+                    roomId = o.optInt("RoomId", 0).takeIf { it > 0 && it in roomNames } ?: devices.firstOrNull { it.id == id }?.roomId,
                 )
             }
             return out
