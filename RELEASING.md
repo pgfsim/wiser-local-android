@@ -2,15 +2,18 @@
 
 Releases are built and signed by GitHub Actions
 ([release.yml](.github/workflows/release.yml)) when a version tag is pushed.
-Raise `versionCode` and `versionName` in `app/build.gradle.kts`, commit, then:
+Raise `versionCode` and `versionName` in `app/build.gradle.kts`, rename the
+"Unreleased" heading in [CHANGELOG.md](CHANGELOG.md) to the new version
+(`## 0.3.0`), commit, then:
 
 ```bash
 git tag v0.2.0
 git push origin v0.2.0
 ```
 
-The tag has to match `versionName`. The release gets the signed APK and its
-SHA-256 checksum, and the workflow log prints the signing certificate so it can
+The tag has to match `versionName`. The release gets the signed APK, its
+SHA-256 checksum and that version's CHANGELOG.md section as its notes (shown in
+the app's update prompt as "What's new"), and the workflow log prints the signing certificate so it can
 be compared with the fingerprint in the README.
 
 ## The signing key

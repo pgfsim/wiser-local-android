@@ -73,9 +73,23 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"
 
+      # The release notes are this version's section of CHANGELOG.md ("## 0.3.0"), shown in
+      # the app's update prompt. A missing section only gives a warning.
+      - name: Release notes from CHANGELOG.md
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '
+            /^## / { if (found) exit; found = ($2 == v); next }
+            found { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if [ ! -s "$RUNNER_TEMP/notes.md" ]; then
+            echo "::warning::CHANGELOG.md has no '## $version' section, so the release has no notes."
+          fi
+
       - uses: softprops/action-gh-release@v2
         with:
           files: |
             wiser-local-*.apk
             wiser-local-*.apk.sha256
+          body_path: ${{ runner.temp }}/notes.md
           generate_release_notes: true

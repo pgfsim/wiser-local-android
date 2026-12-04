@@ -12,8 +12,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
-/** A newer release found on GitHub. */
-data class AppUpdate(val version: String, val apkUrl: String, val checksumUrl: String?)
+/** A newer release found on GitHub; [notes] is its "What's new" as plain text, empty if it has none. */
+data class AppUpdate(val version: String, val apkUrl: String, val checksumUrl: String?, val notes: String = "")
 
 /**
  * Optional updates from the project's GitHub releases. Nothing is installed without
@@ -38,7 +38,7 @@ class AppUpdater(private val context: Context) {
                 name.endsWith(".apk.sha256") -> checksum = url
             }
         }
-        return apk?.let { AppUpdate(version, it, checksum) }
+        return apk?.let { AppUpdate(version, it, checksum, releaseNotes(json.optString("body"))) }
     }
 
     /**
@@ -136,6 +136,34 @@ class AppUpdater(private val context: Context) {
     }
 
     companion object {
+        /**
+         * A release's Markdown notes as plain text for the update dialog: headings and bold
+         * markers dropped, list items as bullets, links as their text, and GitHub's own
+         * "Full Changelog" / "New Contributors" lines left out.
+         */
+        fun releaseNotes(markdown: String): String {
+            val link = Regex("""\[([^\]]+)]\([^)]*\)""")
+            return markdown.replace("\r", "").lines()
+                .filterNot { line ->
+                    val t = line.trim().removePrefix("**").lowercase()
+                    t.startsWith("full changelog") || t.startsWith("new contributors") || t.startsWith("<!--")
+                }
+                .map { line ->
+                    var t = line.trimEnd()
+                    t = t.replace(link, "$1").replace("**", "").replace("__", "").replace("`", "")
+                    val indent = t.length - t.trimStart().length
+                    t = t.trimStart()
+                    when {
+                        t.startsWith("#") -> t.trimStart('#').trim()
+                        t.startsWith("- ") || t.startsWith("* ") -> (if (indent >= 2) "    ◦ " else "• ") + t.drop(2).trim()
+                        else -> t
+                    }
+                }
+                .joinToString("\n")
+                .replace(Regex("\n{3,}"), "\n\n")
+                .trim()
+        }
+
         /** True when [candidate] is a higher dotted version than [current] ("0.10.0" > "0.9.1"). */
         fun isNewer(candidate: String, current: String): Boolean {
             fun parts(v: String) = v.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }

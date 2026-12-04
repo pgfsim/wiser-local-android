@@ -7,8 +7,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -111,6 +115,17 @@ fun UpdateDialog(updates: UpdateViewModel) {
         text = {
             Column {
                 Text("Wiser Local ${update.version} is available. You have ${updates.currentVersion}.")
+                if (update.notes.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    Text("What's new", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        update.notes,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                    )
+                }
                 if (progress != null) {
                     Spacer(Modifier.height(16.dp))
                     if (progress.isNaN()) LinearProgressIndicator(Modifier.fillMaxWidth())
