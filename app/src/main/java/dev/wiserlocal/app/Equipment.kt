@@ -129,6 +129,7 @@ object Equipment {
             ),
             rename = { id, name -> patch("Light/$id/", obj("Name" to name)) },
             roomable = true,
+            fallbackName = "Light",
         ),
         DomainSpec(
             "Shutter", "Shutters",
@@ -166,6 +167,7 @@ object Equipment {
             ),
             rename = { id, name -> patch("Shutter/$id/", obj("Name" to name)) },
             roomable = true,
+            fallbackName = "Shutter",
         ),
         DomainSpec(
             "SmartPlug", "Smart plugs",
@@ -182,6 +184,7 @@ object Equipment {
             ),
             rename = { id, name -> patch("SmartPlug/$id/", obj("Name" to name)) },
             roomable = true,
+            fallbackName = "Smart plug",
         ),
         DomainSpec(
             "SmokeAlarmDevice", "Smoke alarms",

@@ -20,6 +20,9 @@ import javax.net.ssl.X509TrustManager
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/** Domain lists whose items keep their own RoomId (the official app's Assign…ToRoom calls). */
+val OWN_ROOM_DOMAINS = listOf("SmartPlug", "Light", "Shutter", "EVSE", "FanController", "ButtonPanel")
+
 data class Room(
     val id: Int,
     val name: String,
@@ -437,11 +440,22 @@ class WiserHub(
             }.orEmpty(),
         )
 
+        // Plugs, lights, shutters, EV sockets, fans and switches keep their room in their own
+        // entry; like the official app, that is their room even when the Device entry says otherwise.
+        val ownRooms = mutableMapOf<Int, Int>()
+        for (key in OWN_ROOM_DOMAINS) {
+            json.optJSONArray(key).forEachObject { o ->
+                val deviceId = o.optInt("DeviceId", 0).takeIf { it > 0 } ?: o.optInt("id")
+                ownRooms[deviceId] = o.optInt("RoomId", 0)
+            }
+        }
         val devices = mutableListOf<Device>()
         json.optJSONArray("Device").forEachObject { o ->
             val id = o.optInt("id")
-            // Heating devices are listed on the room; others (plugs, lights) carry a RoomId.
-            val roomId = deviceRooms[id] ?: o.optInt("RoomId", 0).takeIf { it > 0 && it in roomNames }
+            // Heating devices are listed on the room; plugs and the like carry their own RoomId;
+            // the rest (smoke alarms, sensors) use the Device entry's RoomId.
+            val roomId = deviceRooms[id]
+                ?: (if (id in ownRooms) ownRooms[id] else o.optInt("RoomId", 0))?.takeIf { it > 0 && it in roomNames }
             devices += Device(
                 id = id,
                 type = o.optString("ProductType", "Device"),
@@ -497,8 +511,7 @@ class WiserHub(
                     auto = o.optString("Mode").equals("Auto", true),
                     equipmentId = o.optInt("EquipmentId", 0),
                     watts = if (o.has("InstantaneousDemand")) o.optInt("InstantaneousDemand") else null,
-                    // Its own RoomId, else the one on its Device entry (same id).
-                    roomId = o.optInt("RoomId", 0).takeIf { it > 0 && it in roomNames } ?: devices.firstOrNull { it.id == id }?.roomId,
+                    roomId = o.optInt("RoomId", 0).takeIf { it > 0 && it in roomNames },
                 )
             }
             return out
@@ -740,8 +753,17 @@ class WiserHub(
                 if (toRoomId != null) setRoomValves(toRoomId, valves(toRoomId) + device.id)
             }
             else -> {
-                if (toRoomId != null) patch("Device/${device.id}", """{"RoomId":$toRoomId}""")
-                else request("DELETE", "Device/${device.id}/RoomId", null)
+                // Plugs, lights, shutters, EV sockets, fans and switches keep their room in their
+                // own entry, which is what both apps read; the rest (sensors, smoke alarms) on the Device.
+                val own = OWN_ROOM_DOMAINS.firstNotNullOfOrNull { key ->
+                    val list = state.domain?.optJSONArray(key) ?: return@firstNotNullOfOrNull null
+                    (0 until list.length()).map { list.optJSONObject(it) }.firstOrNull { o ->
+                        o != null && (o.optInt("DeviceId", 0).takeIf { it > 0 } ?: o.optInt("id")) == device.id
+                    }?.let { key to it.optInt("id") }
+                }
+                val path = if (own != null) "${own.first}/${own.second}" else "Device/${device.id}"
+                if (toRoomId != null) patch("$path/", """{"RoomId":$toRoomId}""")
+                else request("DELETE", "$path/RoomId", null)
             }
         }
     }
