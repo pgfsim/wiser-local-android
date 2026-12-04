@@ -60,8 +60,9 @@ fun ControlTab(vm: HubViewModel, modifier: Modifier) {
     ) {
         val state = vm.state ?: return@TabScaffold
         if (selected == 0) {
-            if (state.rooms.isNotEmpty()) item { SectionTitle("Heating") }
-            state.rooms.forEach { room -> item(key = "room${room.id}") { RoomCard(room, vm, full = true) } }
+            val heated = state.rooms.filter { it.hasHeating }
+            if (heated.isNotEmpty()) item { SectionTitle("Heating") }
+            heated.forEach { room -> item(key = "room${room.id}") { RoomCard(room, vm, full = true) } }
             state.hotWater?.let { hw ->
                 item { SectionTitle("Hot water") }
                 item(key = "hw") { HotWaterCard(hw, vm) }
@@ -86,7 +87,7 @@ fun ControlTab(vm: HubViewModel, modifier: Modifier) {
             deviceCards(if (extraTabs.getOrNull(selected - rooms.size - 1) == "Energy centre") energy else unassigned, vm)
         } else {
             val room = state.rooms.getOrNull(selected - 1) ?: return@TabScaffold
-            item(key = "room${room.id}") { RoomCard(room, vm, full = true) }
+            if (room.hasHeating) item(key = "room${room.id}") { RoomCard(room, vm, full = true) }
             deviceCards(devices.filter { it.roomId == room.id }, vm)
             val heatingDevices = state.devices.filter { it.roomName == room.name }
             if (heatingDevices.isNotEmpty()) {

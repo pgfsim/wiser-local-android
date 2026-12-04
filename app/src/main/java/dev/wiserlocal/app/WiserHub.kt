@@ -52,6 +52,11 @@ data class Room(
     val occupancy: RoomOccupancy? = null,
     /** The room can cool as well as heat (the hub reports HvacMode for it). */
     val cooling: Boolean = false,
+    /**
+     * The room has something to heat it with (a thermostat, valves or actuators). Rooms made
+     * only to hold plugs or lights have none, and the official app shows no heating for them.
+     */
+    val hasHeating: Boolean = true,
 )
 
 /**
@@ -352,9 +357,11 @@ class WiserHub(
             roomNames[id] = name
             val statId = o.optInt("RoomStatId", 0)
             if (statId > 0) deviceRooms[statId] = id
+            var heatingDevices = statId > 0
             for (key in listOf("SmartValveIds", "HeatingActuatorIds", "UfhRelayIds")) {
                 val ids = o.optJSONArray(key) ?: continue
                 for (i in 0 until ids.length()) deviceRooms[ids.optInt(i)] = id
+                if (ids.length() > 0) heatingDevices = true
             }
             val origin = o.optString("SetpointOrigin", o.optString("SetPointOrigin"))
             val overrideType = o.optString("OverrideType", "None")
@@ -378,6 +385,9 @@ class WiserHub(
                 windowDetection = o.optBooleanOrNull("WindowDetectionActive"),
                 heatingType = o.optStringOrNull("HeatingType"),
                 cooling = o.has("HvacMode"),
+                // As the official app: newer hubs say a room is "Invalid" with nothing assigned.
+                hasHeating = o.has("HvacMode") ||
+                    if (o.has("Invalid")) o.optString("Invalid") != "NothingAssigned" else heatingDevices,
                 occupancy = if (o.optBoolean("OccupancyCapable", false)) RoomOccupancy(
                     o.optInt("UnoccupiedOffset", 0),
                     o.optInt("OccupiedToUnoccupiedDelay", 1),

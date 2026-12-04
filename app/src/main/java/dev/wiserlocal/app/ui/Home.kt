@@ -148,7 +148,7 @@ fun updatedText(context: android.content.Context, vm: HubViewModel): String? =
 
 /** Every key that can be a favourite: rooms, hot water, then smart plugs. */
 fun allFavouriteKeys(state: HubState): List<String> =
-    state.rooms.map { "room:${it.id}" } + listOfNotNull(state.hotWater?.let { "hotwater" }) + state.plugs.map { "plug:${it.id}" }
+    state.rooms.filter { it.hasHeating }.map { "room:${it.id}" } + listOfNotNull(state.hotWater?.let { "hotwater" }) + state.plugs.map { "plug:${it.id}" }
 
 /** Favourite keys in order, defaulting to everything that can be one. */
 fun favouriteKeys(vm: HubViewModel, state: HubState): List<String> = vm.favourites ?: allFavouriteKeys(state)
@@ -178,7 +178,7 @@ fun HomeTab(vm: HubViewModel, modifier: Modifier) {
                 shown++
                 item(key = key) { PlugCard(plug, vm) }
             } else {
-                val room = state.rooms.firstOrNull { "room:${it.id}" == key } ?: continue
+                val room = state.rooms.firstOrNull { "room:${it.id}" == key && it.hasHeating } ?: continue
                 shown++
                 item(key = key) { RoomCard(room, vm, full = false) }
             }
