@@ -221,7 +221,7 @@ private fun HeatReportCard(vm: HubViewModel) {
                     }
                     Legend(report, hidden) { name -> hidden = if (name in hidden) hidden - name else hidden + name }
                 }
-                vm.reportBusy -> Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) {
+                vm.reportBusy -> Box(Modifier.fillMaxWidth().height(320.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
                 vm.reportError != null -> Column {

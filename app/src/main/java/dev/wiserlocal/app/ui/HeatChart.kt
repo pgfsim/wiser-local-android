@@ -117,7 +117,7 @@ fun HeatChart(report: HeatReport, hidden: Set<String>, modifier: Modifier = Modi
         Canvas(
             Modifier
                 .fillMaxWidth()
-                .height(240.dp)
+                .height(320.dp)
                 .pointerInput(report) {
                     detectTapGestures { pos -> touchFraction = fraction(pos.x, size.width.toFloat(), density) }
                 }
