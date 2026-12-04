@@ -2,6 +2,11 @@ package dev.wiserlocal.app.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -167,6 +172,7 @@ private fun HistoryCard(vm: HubViewModel) {
     val today = LocalDate.now()
     val history = vm.energyHistory?.takeIf { it.range == range && range.periodStart(it.date) == range.periodStart(date) }
     val colors = loadColors()
+    var hidden by remember { mutableStateOf(setOf<String>()) }
 
     EnergyCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -214,10 +220,14 @@ private fun HistoryCard(vm: HubViewModel) {
             else -> {
                 val bars = remember(history) { slots(history) }
                 var picked by remember(history) { mutableStateOf(bars.indexOfLast { it.total > 0 }.takeIf { it >= 0 } ?: bars.lastIndex) }
-                BarChart(bars.map { it.kwh }, bars.map { it.label }, picked, colors) { picked = it }
+                val names = history.loads.map { it.name }
+                // Tapping a device's tile hides or shows its part of the bars; figures stay as they are.
+                val toggle: (String) -> Unit = { name -> hidden = if (name in hidden) hidden - name else hidden + name }
+                val shown = bars.map { bar -> bar.kwh.mapIndexed { i, v -> if (names.getOrNull(i) in hidden) 0.0 else v } }
+                BarChart(shown, bars.map { it.label }, picked, colors) { picked = it }
                 bars.getOrNull(picked)?.let { slot ->
                     Text(slot.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-                    LoadTiles(history.loads.map { it.name }, slot.kwh, colors)
+                    LoadTiles(names, slot.kwh, colors, hidden, toggle)
                 }
                 Text(totalTitle(range, date), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
                 Text(
@@ -226,7 +236,7 @@ private fun HistoryCard(vm: HubViewModel) {
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (history.loads.size > 1) LoadTiles(history.loads.map { it.name }, history.loadTotals(), colors)
+                if (names.size > 1) LoadTiles(names, history.loadTotals(), colors, hidden, toggle)
                 if (history.estimated) Note("These are Wiser's estimates; nothing was measured in this period.")
             }
         }
@@ -313,19 +323,50 @@ private fun loadColors(): List<Color> = listOf(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LoadTiles(names: List<String>, values: List<Double>, colors: List<Color>) {
+private fun LoadTiles(
+    names: List<String>,
+    values: List<Double>,
+    colors: List<Color>,
+    hidden: Set<String> = emptySet(),
+    onToggle: ((String) -> Unit)? = null,
+) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        names.forEachIndexed { i, name -> LoadTile(name, kwh(values.getOrElse(i) { 0.0 }), colors[i % colors.size]) }
+        names.forEachIndexed { i, name ->
+            LoadTile(
+                name,
+                kwh(values.getOrElse(i) { 0.0 }),
+                colors[i % colors.size],
+                shown = name !in hidden,
+                onToggle = onToggle?.let { { it(name) } },
+            )
+        }
     }
 }
 
-/** A device and its figure, with its chart colour down the side. */
+/**
+ * A device and its figure, with its chart colour down the side. With [onToggle] the tile
+ * switches the device on and off in the chart; a hidden device's tile is outlined and dimmed.
+ */
 @Composable
-private fun LoadTile(name: String, value: String, color: Color, modifier: Modifier = Modifier) {
+private fun LoadTile(
+    name: String,
+    value: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    shown: Boolean = true,
+    onToggle: (() -> Unit)? = null,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    val toggle = if (onToggle != null) Modifier.clip(shape).toggleable(value = shown, role = Role.Checkbox) { onToggle() } else Modifier
     Row(
         modifier
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .then(toggle)
+            .then(
+                if (shown) Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, shape)
+                else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .alpha(if (shown) 1f else 0.5f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(4.dp).height(32.dp).background(color, RoundedCornerShape(2.dp)))
