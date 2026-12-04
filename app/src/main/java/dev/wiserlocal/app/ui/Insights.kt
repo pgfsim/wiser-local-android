@@ -62,16 +62,19 @@ import dev.wiserlocal.app.R
 @Composable
 fun InsightsTab(vm: HubViewModel, modifier: Modifier) {
     LaunchedEffect(Unit) { vm.cloudCheck() }
-    LaunchedEffect(vm.cloudSignedIn) {
-        if (vm.cloudSignedIn) {
-            vm.loadOverview()
-            if (vm.report == null) vm.showReport()
-        }
+    // Fresh figures each time the tab opens or the app comes back to the front, not just
+    // the first time: the cloud adds to today's report through the day.
+    androidx.lifecycle.compose.LifecycleResumeEffect(vm.cloudSignedIn) {
+        vm.refreshInsights()
+        onPauseOrDispose { }
     }
     // History and Live, as in the official app's Energy tab, once a device measures energy.
     val energy = vm.cloudSignedIn && hasEnergyMonitoring(vm.state)
     val view = if (energy) vm.energyView else 0
-    TabScaffold(if (energy) "Energy" else "Insights", vm, modifier) {
+    TabScaffold(
+        if (energy) "Energy" else "Insights", vm, modifier,
+        onRefresh = { vm.refresh(); vm.refreshInsights() },
+    ) {
         if (energy) item { EnergyViewSwitch(view) { vm.changeEnergyView(it) } }
         if (view == 1) {
             historyItems(vm)

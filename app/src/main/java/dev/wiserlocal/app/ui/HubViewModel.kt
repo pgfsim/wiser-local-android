@@ -341,8 +341,12 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
     var historyError by mutableStateOf<String?>(null); private set
     private var historyRequest = 0
 
+    /** The day energy history was last asked for "today", as for [reportToday]. */
+    private var historyToday: java.time.LocalDate? = null
+
     /** Reads energy history for [range] around [date]; a newer request wins over an older one still on its way. */
     fun showHistory(range: dev.wiserlocal.app.EnergyRange = historyRange, date: java.time.LocalDate = historyDate) {
+        historyToday = java.time.LocalDate.now().takeIf { it == date }
         if (!cloudSignedIn) return
         historyRange = range
         historyDate = date
@@ -412,10 +416,26 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The day the heat report was last asked for "today", so a refresh after midnight moves on to the new day. */
+    private var reportToday: LocalDate? = null
+
+    /**
+     * Reloads everything the Insights / Energy tab shows from the cloud: the savings overview,
+     * the heat report (moving on to the new day if it was showing today) and energy history.
+     */
+    fun refreshInsights() {
+        if (!cloudSignedIn) return
+        val today = LocalDate.now()
+        loadOverview()
+        showReport(date = if (reportToday != null && reportDate == reportToday) today else reportDate)
+        if (energyHistory != null) showHistory(date = if (historyDate == historyToday) today else historyDate)
+    }
+
     /** Loads the heat report for [range] around [date] (defaults: what is showing now). */
     fun showReport(range: ReportRange = reportRange, date: LocalDate = reportDate) {
         reportRange = range
         reportDate = date
+        reportToday = LocalDate.now().takeIf { it == date }
         if (!cloudSignedIn) return
         reportBusy = true
         reportError = null

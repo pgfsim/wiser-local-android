@@ -67,6 +67,8 @@ fun TabScaffold(
     showSettings: Boolean = true,
     actions: @Composable RowScope.() -> Unit = {},
     belowBar: @Composable () -> Unit = {},
+    /** What the refresh button and pull-to-refresh reload; the hub's data unless a tab adds more. */
+    onRefresh: () -> Unit = { vm.refresh() },
     content: LazyListScope.() -> Unit,
 ) {
     val nav = LocalNav.current
@@ -92,7 +94,7 @@ fun TabScaffold(
                     },
                     actions = {
                         actions()
-                        IconButton(onClick = { vm.refresh() }) { Icon(Icons.Default.Refresh, contentDescription = "Refresh") }
+                        IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, contentDescription = "Refresh") }
                         if (showSettings) {
                             IconButton(onClick = { nav.push(Screen.Settings) }) {
                                 Icon(Icons.Default.Settings, contentDescription = "Settings")
@@ -107,7 +109,7 @@ fun TabScaffold(
     ) { padding ->
         PullToRefreshBox(
             isRefreshing = pulled && vm.loading,
-            onRefresh = { pulled = true; vm.refresh() },
+            onRefresh = { pulled = true; onRefresh() },
             modifier = Modifier.padding(padding).fillMaxSize(),
         ) {
             LazyColumn(
