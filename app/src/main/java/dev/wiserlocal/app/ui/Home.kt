@@ -296,7 +296,7 @@ fun PlugCard(plug: SimpleDevice, vm: HubViewModel) {
     }.joinToString(" · ")
     fun toggle(on: Boolean) = vm.run(if (on) "${plug.name} on" else "${plug.name} off") { it.setPlug(plug.id, on) }
     ListCard(
-        icon = painterResource(R.drawable.ic_plug),
+        icon = painterResource(plugIcon(vm.state, plug)),
         title = plug.name,
         detail = detail,
         onClick = { toggle(!plug.on) },

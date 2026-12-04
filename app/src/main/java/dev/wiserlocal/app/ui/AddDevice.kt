@@ -306,6 +306,20 @@ fun DeviceSetupScreen(vm: HubViewModel, snackbar: SnackbarHostState, kindId: Str
                     val device = vm.state?.devices?.firstOrNull { it.id == joinedId }
                     StepCard("Joined", "${device?.let { deviceName(it, withRoom = false) } ?: kind.title} has joined the hub.")
                     kind.after?.let { StepCard("Next", it) }
+                    // A plug starts with the hub's plug icon; offer to change it, as the official setup does.
+                    val plug = plugForDevice(vm.state, joinedId)
+                    val equipment = plug?.let { equipmentEntry(vm.state, it.equipmentId) }
+                    if (plug != null && equipment != null) {
+                        val icon = EQUIPMENT_ICONS[equipmentIconId(equipment)]
+                        Section("What is plugged in?") {
+                            InfoRow(
+                                "Icon",
+                                icon?.name ?: "Plug",
+                                icon = painterResource(icon?.drawable ?: R.drawable.ic_plug),
+                                showChevron = true,
+                            ) { choosePlugIcon(dialogs, vm, plug.equipmentId, equipment) }
+                        }
+                    }
                     StepCard("Room and name", "Open its settings to choose its room and give it a name.")
                     Button(onClick = {
                         nav.pop()

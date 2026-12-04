@@ -5,8 +5,10 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.res.painterResource
 import dev.wiserlocal.app.Ctl
 import dev.wiserlocal.app.Equipment
+import dev.wiserlocal.app.R
 import org.json.JSONObject
 
 /** True if any of [controls] has something to show for [data]. */
@@ -182,7 +184,27 @@ fun EquipmentItemScreen(vm: HubViewModel, snackbar: SnackbarHostState, domainNam
                     }
                 }
             }
-            if (spec.rename != null || spec.roomable) Section("Options") {
+            // A plug's icon; it lives on the plug's Equipment entry, as in the official app.
+            val equipmentId = when (spec.domain) {
+                "SmartPlug" -> data.optInt("EquipmentId", 0)
+                "Equipment" -> id
+                else -> 0
+            }
+            val equipment = equipmentEntry(state, equipmentId)
+            if (spec.rename != null || spec.roomable || equipment != null) Section("Options") {
+                if (equipment != null) {
+                    val iconId = equipmentIconId(equipment)
+                    val icon = EQUIPMENT_ICONS[iconId]
+                    InfoRow(
+                        "Icon",
+                        icon?.name ?: "Other",
+                        icon = painterResource(icon?.drawable ?: R.drawable.ic_plug),
+                        showChevron = true,
+                    ) {
+                        choosePlugIcon(dialogs, vm, equipmentId, equipment)
+                    }
+                    if (spec.rename != null || spec.roomable) RowDivider()
+                }
                 spec.rename?.let { rename ->
                     InfoRow("Name", name, showChevron = true) {
                         dialogs.prompt("Name", name) { newName -> vm.run { it.send(rename(id, newName.trim())) } }

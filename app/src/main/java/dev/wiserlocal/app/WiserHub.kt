@@ -1341,6 +1341,10 @@ class WiserHub(
     }
 
     /** Switches a smart plug on or off. If it follows a schedule, the schedule takes over again at its next change. */
+    /** What an Equipment entry powers and its icon, as the official app's ConfigureEquipment sends them. */
+    fun setEquipmentType(equipmentId: Int, family: String, iconId: Int) =
+        patch("Equipment/$equipmentId/", JSONObject().put("EquipmentFamily", family).put("IconId", iconId).toString())
+
     fun setPlug(plugId: Int, on: Boolean) = patch("SmartPlug/$plugId/", JSONObject().put("RequestOutput", if (on) "On" else "Off").toString())
 
     fun deleteSchedule(schedule: Schedule) {
