@@ -26,8 +26,8 @@ android {
         // Kept at 35 on purpose: newer targets add local-network permission rules
         // and force edge-to-edge layout, neither of which this basic app handles yet.
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
 
         // Where the app looks for updates. -PupdateApi=... points it at a test server.
         val updateApi = (project.findProperty("updateApi") as String?) ?: "https://api.github.com"

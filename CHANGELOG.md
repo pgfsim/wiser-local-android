@@ -5,7 +5,7 @@ Each release's notes are taken from its section here (`## 0.3.0` for tag
 the app. Changes not yet released go under "Unreleased"; rename that heading
 to the version number before tagging.
 
-## Unreleased
+## 0.3.0
 
 - Energy tab with Insights, History and Live power, and your electricity tariff under Settings → Energy management.
 - Smart plugs: power use on their cards, plug schedules, and power conditions in automations.
@@ -15,4 +15,7 @@ to the version number before tagging.
 - Device icons in the Devices list, on device pages and in rooms.
 - The heat report and energy figures now refresh with the rest of the app and roll over at midnight.
 - Plugs, lights and shutters show and save their room the same way as the official app.
+- Tap a device in History to hide or show it in the chart.
+- The heat report chart is taller, and no longer loses the outdoor temperature when the app has been open a while.
+- Rooms with no heating devices no longer show a heating card on Control or Home.
 - The update prompt shows what's new in the release.
