@@ -103,6 +103,9 @@ class WiserInsights(
         val path = "/?EcoModeEnabled=${if (ecoEnabled == true) "True" else "False"}" +
             "&AppVersion=$APP_VERSION&ProductType=Schneider&darkmode=true"
         val html = get(path) ?: run {
+            // A new session: the heat report has to open the Temperatures page again, or the
+            // site leaves the outdoor temperature out of it.
+            sessionReady = false
             cookies.clear()
             get(path) ?: throw IOException("Wiser's Insights session could not be restored")
         }
