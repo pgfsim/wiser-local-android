@@ -24,6 +24,8 @@ class WiserEnergy(
     private val base: String = DEFAULT_BASE,
     private val accessToken: () -> String,
     private val expireToken: () -> Unit,
+    /** Debug builds only: receives each energy reply as (path, body), to check the parsing against. */
+    private val debugDump: ((String, String) -> Unit)? = null,
 ) {
     /** The saved electricity tariff; one with contract type "None" if nothing has been set up. */
     fun tariff(): ElectricityTariff {
@@ -50,7 +52,8 @@ class WiserEnergy(
         fun periods(key: String) = o.optJSONArray(key).objects().mapNotNull { p ->
             val time = parseTime(p.optString("periodStart")) ?: return@mapNotNull null
             val kwh = p.optJSONArray("loadsKwh").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.optDouble(it, 0.0).orZero() } }
-            LoadPeriod(time, kwh, p.optNullDouble("totalConsumptionKwh") ?: kwh.sum())
+            // Without a whole-home meter the cloud's totals are 0, so never show less than the devices measured.
+            LoadPeriod(time, kwh, maxOf(p.optNullDouble("totalConsumptionKwh") ?: 0.0, kwh.sum()))
         }
         val measured = periods("loadData")
         val estimated = measured.isEmpty() && o.optJSONArray("estimatedLoadData")?.length() ?: 0 > 0
@@ -109,7 +112,9 @@ class WiserEnergy(
                 }
                 if (code == 401 || code == 403) throw CloudAuthException("Wiser's cloud refused the request. Sign in to Wiser again.")
                 if (code !in 200..299) throw IOException("Wiser's cloud returned HTTP $code")
-                return conn.inputStream.bufferedReader().use { it.readText() }
+                val text = conn.inputStream.bufferedReader().use { it.readText() }
+                if (method == "GET") debugDump?.let { dump -> runCatching { dump(path, text) } }
+                return text
             } finally {
                 conn.disconnect()
             }
@@ -175,7 +180,8 @@ data class LoadHistory(
     /** True when only Wiser's estimates are available, not measurements. */
     val estimated: Boolean,
 ) {
-    val total: Double get() = totalKwh ?: periods.sumOf { it.total }
+    /** The cloud's total, but never less than the devices measured (it is 0 without a whole-home meter). */
+    val total: Double get() = maxOf(totalKwh ?: 0.0, periods.sumOf { it.total })
 
     /** Each load's kWh over the whole period. */
     fun loadTotals(): List<Double> = loads.indices.map { i -> periods.sumOf { it.kwh.getOrElse(i) { 0.0 } } }
@@ -190,7 +196,20 @@ data class LiveEnergy(
     val loads: List<LiveLoad>,
     /** Today's use per hour, kWh. */
     val hourly: List<Pair<LocalDateTime, Double>>,
-)
+) {
+    /**
+     * No whole-home meter: the cloud then reports 0 for the home's power and today's use, and
+     * its hourly figures are grid readings that are all missing. Only the devices are measured.
+     */
+    val noMeter: Boolean get() = gridKw == null
+
+    /** Power being used now: the cloud's figure, but never less than the devices add up to. */
+    val nowKw: Double get() = maxOf(totalKw ?: 0.0, loads.sumOf { it.kw })
+
+    /** With no meter, today's use and hourly figures taken from the devices' own history instead. */
+    fun withToday(today: LoadHistory): LiveEnergy =
+        copy(todayKwh = today.total, hourly = today.periods.map { it.start to it.total })
+}
 
 /** One price in a tariff: [type] is "Peak", "OffPeak", "Flat" and so on; [rate] is per kWh. */
 data class TariffRate(val id: Int, val name: String, val type: String, val rate: Double)

@@ -268,7 +268,7 @@ private fun LiveCard(vm: HubViewModel) {
             }
             live == null -> Note("Loading…")
             else -> {
-                val total = live.totalKw ?: live.loads.sumOf { it.kw }
+                val total = live.nowKw
                 Text(kw(total), style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                 Text(
                     "Being used now by measured devices",

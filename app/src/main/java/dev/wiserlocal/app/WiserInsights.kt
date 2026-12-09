@@ -82,16 +82,31 @@ class WiserInsights(
         val start = startOf(range, date)
         val query = "?Date=" + URLEncoder.encode(start.format(SERVER_DATE), "UTF-8") + "&AppVersion=$APP_VERSION&DarkMode=true"
         if (!sessionReady) openSession()
-        var html = get("/Home/${range.page}$query")
-        if (html == null) {
+        val first = get("/Home/${range.page}$query") ?: run {
             // The session ran out (the site answers 440); start a new one and try once more.
             sessionReady = false
             cookies.clear()
             openSession()
-            html = get("/Home/${range.page}$query") ?: throw IOException("Wiser's Insights session could not be restored")
+            get("/Home/${range.page}$query") ?: throw IOException("Wiser's Insights session could not be restored")
+        }
+        var html: String = first
+        var report = HeatReportParser.parse(first, range, start)
+        if (report.series.none { it.kind == SeriesKind.OUTDOOR }) {
+            // The site drops the outdoor temperature whenever its session loses the Temperatures
+            // page (opening the landing page again can do it, as well as the session expiring).
+            // Set the session up again and ask once more; keep the first page if that fails.
+            sessionReady = false
+            val again = runCatching {
+                openSession()
+                get("/Home/${range.page}$query")?.let { it to HeatReportParser.parse(it, range, start) }
+            }.getOrNull()
+            if (again != null) {
+                html = again.first
+                report = again.second
+            }
         }
         debugDump?.let { dump -> runCatching { dump(html) } }
-        return HeatReportParser.parse(html, range, start)
+        return report
     }
 
     // Pages are requested in dark mode, as the official app does: the light-mode pages

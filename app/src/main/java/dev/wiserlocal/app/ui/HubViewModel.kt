@@ -291,6 +291,12 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
         cloudStore.energyBase,
         accessToken = { cloudAccessToken() },
         expireToken = { dev.wiserlocal.app.CloudAuth.expire() },
+        debugDump = if (dev.wiserlocal.app.BuildConfig.DEBUG) {
+            { path, body ->
+                val name = "energy_" + path.trim('/').substringBefore('/').ifEmpty { "root" } + ".json"
+                java.io.File(app.filesDir, name).writeText(body)
+            }
+        } else null,
     )
     var electricityTariff by mutableStateOf<dev.wiserlocal.app.ElectricityTariff?>(null); private set
     var tariffBusy by mutableStateOf(false); private set
@@ -375,7 +381,10 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
         if (!cloudSignedIn || liveInFlight) return
         liveInFlight = true
         cloudIo.execute {
-            val result = runCatching { energy.live() }
+            val result = runCatching {
+                val live = energy.live()
+                if (!live.noMeter) live else runCatching { live.withToday(todayLoads()) }.getOrDefault(live)
+            }
             main.post {
                 liveInFlight = false
                 result.fold(
@@ -384,6 +393,16 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
         }
+    }
+
+    private var todayLoadsCache: Pair<Long, dev.wiserlocal.app.LoadHistory>? = null
+
+    /** Today's per-hour device history for the Live view, kept for 5 minutes. Runs on cloudIo. */
+    private fun todayLoads(): dev.wiserlocal.app.LoadHistory {
+        val now = System.currentTimeMillis()
+        val today = java.time.LocalDate.now()
+        todayLoadsCache?.let { (at, h) -> if (now - at < 5 * 60_000 && h.date == today) return h }
+        return energy.loadHistory(dev.wiserlocal.app.EnergyRange.DAY, today).also { todayLoadsCache = now to it }
     }
 
     private fun energyFailed(e: Throwable) {
