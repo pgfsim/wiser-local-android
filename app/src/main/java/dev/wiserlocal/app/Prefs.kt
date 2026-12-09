@@ -42,6 +42,11 @@ class Prefs(context: Context) {
         get() = sp.getString("favourites", null)?.split(',')?.filter { it.isNotBlank() }
         set(v) = sp.edit().putString("favourites", v?.joinToString(",")).apply()
 
+    /** Cards on Insights, in order ("savings", "weather", "activity", "heat"); null means all of them. */
+    var insightsCards: List<String>?
+        get() = sp.getString("insightsCards", null)?.split(',')?.filter { it.isNotBlank() }
+        set(v) = sp.edit().putString("insightsCards", v?.joinToString(",")).apply()
+
     /** When the app last looked for an update by itself, in phone time. */
     var lastUpdateCheck: Long
         get() = sp.getLong("lastUpdateCheck", 0)

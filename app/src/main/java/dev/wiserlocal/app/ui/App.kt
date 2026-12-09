@@ -43,6 +43,7 @@ sealed interface Screen {
     data object SmartModes : Screen
     data object SystemSettings : Screen
     data object HomeLayout : Screen
+    data object InsightsLayout : Screen
     data object Theme : Screen
     data class MomentEditor(val momentId: Int?) : Screen
     data class AutomationEditor(val automationId: Int?) : Screen
@@ -114,6 +115,7 @@ fun WiserApp(vm: HubViewModel) {
             Screen.SmartModes -> SmartModesScreen(vm, snackbar)
             Screen.SystemSettings -> SystemSettingsScreen(vm, snackbar)
             Screen.HomeLayout -> HomeLayoutScreen(vm, snackbar)
+            Screen.InsightsLayout -> InsightsLayoutScreen(vm, snackbar)
             Screen.Theme -> ThemeScreen(vm, snackbar)
             is Screen.MomentEditor -> MomentEditorScreen(vm, snackbar, screen.momentId)
             is Screen.AutomationEditor -> AutomationEditorScreen(vm, snackbar, screen.automationId)

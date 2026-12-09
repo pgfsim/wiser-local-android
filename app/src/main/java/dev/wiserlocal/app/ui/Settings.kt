@@ -117,6 +117,8 @@ fun SettingsScreen(vm: HubViewModel, snackbar: SnackbarHostState) {
             Section {
                 InfoRow("Home screen", "Choose and order your favourites", showChevron = true) { nav.push(Screen.HomeLayout) }
                 RowDivider()
+                InfoRow("Insights cards", "Choose and order the cards on Insights", showChevron = true) { nav.push(Screen.InsightsLayout) }
+                RowDivider()
                 InfoRow("App theme", themeLabel(vm.theme), showChevron = true) { nav.push(Screen.Theme) }
             }
             val updates: UpdateViewModel = viewModel()

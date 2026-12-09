@@ -71,6 +71,7 @@ fun InsightsTab(vm: HubViewModel, modifier: Modifier) {
     // History and Live, as in the official app's Energy tab, once a device measures energy.
     val energy = vm.cloudSignedIn && hasEnergyMonitoring(vm.state)
     val view = if (energy) vm.energyView else 0
+    val nav = LocalNav.current
     TabScaffold(
         if (energy) "Energy" else "Insights", vm, modifier,
         onRefresh = { vm.refresh(); vm.refreshInsights() },
@@ -81,13 +82,29 @@ fun InsightsTab(vm: HubViewModel, modifier: Modifier) {
         } else if (view == 2) {
             liveItems(vm)
         } else if (vm.cloudSignedIn) {
-            vm.overview?.let { o ->
-                if (o.savedPercent != null || o.savings.isNotEmpty()) item { SavingsCard(o, vm) }
-                if (o.heatingHours.isNotEmpty()) item { HeatingWeatherCard(o) }
-                if (o.activity.isNotEmpty()) item { ActivityCard(o) }
+            val cards = insightsCardKeys(vm)
+            val o = vm.overview
+            val overviewCards = setOf("savings", "weather", "activity")
+            var errorShown = false
+            for (key in cards) {
+                // The overview's error goes where its first card would have been.
+                if (key in overviewCards && o == null) {
+                    if (!errorShown) vm.overviewError?.let { item(key = "overviewError") { NoteCard("Couldn't load your savings and activity: $it") } }
+                    errorShown = true
+                    continue
+                }
+                when (key) {
+                    "savings" -> if (o!!.savedPercent != null || o.savings.isNotEmpty()) item(key = key) { SavingsCard(o, vm) }
+                    "weather" -> if (o!!.heatingHours.isNotEmpty()) item(key = key) { HeatingWeatherCard(o) }
+                    "activity" -> if (o!!.activity.isNotEmpty()) item(key = key) { ActivityCard(o) }
+                    "heat" -> item(key = key) { HeatReportCard(vm) }
+                }
             }
-            vm.overviewError?.let { item { NoteCard("Couldn't load your savings and activity: $it") } }
-            item { HeatReportCard(vm) }
+            item(key = "arrange") {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    TextButton(onClick = { nav.push(Screen.InsightsLayout) }) { Text("Choose and order cards") }
+                }
+            }
             item { AccountCard(vm) }
         } else {
             item { SignInCard(vm) }

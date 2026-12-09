@@ -259,6 +259,13 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
         theme = value
     }
 
+    var insightsCards by mutableStateOf(prefs.insightsCards); private set
+
+    fun saveInsightsCards(keys: List<String>) {
+        prefs.insightsCards = keys
+        insightsCards = keys
+    }
+
     fun saveFavourites(keys: List<String>) {
         prefs.favourites = keys
         favourites = keys
