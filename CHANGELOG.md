@@ -5,6 +5,12 @@ Each release's notes are taken from its section here (`## 0.3.0` for tag
 the app. Changes not yet released go under "Unreleased"; rename that heading
 to the version number before tagging.
 
+## 0.4.0
+
+- Choose which Insights cards show and in what order, from the Insights tab or Settings → Insights cards.
+- Energy totals and Live power now work without a whole-home meter, using your smart plugs' figures.
+- The heat report fetches again if the outdoor temperature is missing.
+
 ## 0.3.0
 
 - Energy tab with Insights, History and Live power, and your electricity tariff under Settings → Energy management.
